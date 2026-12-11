@@ -2,14 +2,13 @@ name: Build Rootless DEB
 on: [push, workflow_dispatch]
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Setup Theos
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot git perl unzip curl xz-utils libtinfo6 libxml2
-          sudo ln -sf /usr/lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libtinfo.so.5
+          sudo apt-get install -y fakeroot git perl unzip curl xz-utils libtinfo5 libxml2
           sudo curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 -o /usr/local/bin/ldid
           sudo chmod +x /usr/local/bin/ldid
           git clone --recursive https://github.com/theos/theos.git $HOME/theos
