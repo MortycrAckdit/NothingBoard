@@ -1,0 +1,9 @@
+﻿Package: com.maliy.nothingboard
+Name: NothingBoard
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: Minimal OLED Nothing OS launcher overlay, monochrome icon filter, and dot-matrix app drawer for rootless iOS 16.
+Maintainer: Maliy
+Author: Maliy
+Section: Tweaks
+Depends: mobilesubstrate (>= 0.9.5000)
