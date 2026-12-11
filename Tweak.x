@@ -22,7 +22,7 @@
 @end
 
 @interface SBIcon : NSObject
-- (UIImage *)generateIconImageWithInfo:(struct SBIconImageInfo { CGSize size; double scale; double continuousCornerRadius; })info;
+
 @end
 
 @interface SBIconImageView : UIImageView
