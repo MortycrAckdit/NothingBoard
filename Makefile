@@ -1,4 +1,4 @@
-﻿TARGET := iphone:clang:latest:15.0
+TARGET := iphone:clang:14.5:14.0
 ARCHS = arm64
 THEOS_PACKAGE_SCHEME = rootless
 INSTALL_TARGET_PROCESSES = SpringBoard
@@ -8,7 +8,7 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = NothingBoard
 
 NothingBoard_FILES = Tweak.x
-NothingBoard_CFLAGS = -fobjc-arc
+NothingBoard_CFLAGS = -fobjc-arc -fno-modules -Wno-deprecated-declarations
 NothingBoard_FRAMEWORKS = UIKit CoreGraphics CoreImage QuartzCore
 
 include $(THEOS_MAKE_PATH)/tweak.mk
