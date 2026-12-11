@@ -15,11 +15,10 @@
 - (BOOL)openApplicationWithBundleID:(NSString *)bundleID;
 @end
 
+static NSCache *gNBIconCache = nil;
 static NSCache *NBIconCache(void) {
-    static NSCache *cache;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ cache = [[NSCache alloc] init]; });
-    return cache;
+    if (!gNBIconCache) gNBIconCache = [[NSCache alloc] init];
+    return gNBIconCache;
 }
 
 static UIImage *NBMonoIcon(NSString *bundleID) {
