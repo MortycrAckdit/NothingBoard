@@ -38,18 +38,26 @@ static UIImage *NBMonoIcon(NSString *bundleID) {
     [inv invoke];
     __unsafe_unretained UIImage *raw = nil;
     [inv getReturnValue:&raw];
-    if (!raw) return nil;
-    CIImage *ci = [[CIImage alloc] initWithImage:raw];
-    CIFilter *mono = [CIFilter filterWithName:@"CIPhotoEffectNoir"];
-    [mono setValue:ci forKey:kCIInputImageKey];
-    CIContext *ctx = [CIContext contextWithOptions:nil];
-    CGImageRef cg = [ctx createCGImage:mono.outputImage fromRect:ci.extent];
-    UIImage *outImg = cg ? [UIImage imageWithCGImage:cg scale:raw.scale orientation:raw.imageOrientation] : raw;
-    if (cg) CGImageRelease(cg);
+    if (!raw || !raw.CGImage) return raw;
+    CGImageRef src = raw.CGImage;
+    size_t w = CGImageGetWidth(src);
+    size_t h = CGImageGetHeight(src);
+    CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+    CGContextRef ctx = CGBitmapContextCreate(NULL, w, h, 8, 0, gray, (CGBitmapInfo)kCGImageAlphaNone);
+    UIImage *outImg = raw;
+    if (ctx) {
+        CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), src);
+        CGImageRef cg = CGBitmapContextCreateImage(ctx);
+        if (cg) {
+            outImg = [UIImage imageWithCGImage:cg scale:raw.scale orientation:raw.imageOrientation];
+            CGImageRelease(cg);
+        }
+        CGContextRelease(ctx);
+    }
+    CGColorSpaceRelease(gray);
     if (outImg) [NBIconCache() setObject:outImg forKey:bundleID];
     return outImg;
 }
-
 @interface NBAppCell : UICollectionViewCell
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *titleLabel;
