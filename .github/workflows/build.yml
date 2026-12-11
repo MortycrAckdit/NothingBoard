@@ -1,46 +1,27 @@
-cd C:\NothingBoard
-git -c http.proxy="" -c https.proxy="" pull origin main
-
-$yml = @'
 name: Build Rootless DEB
-
-on:
-  push:
-  workflow_dispatch:
-
+on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install build dependencies and ldid
+      - uses: actions/checkout@v4
+      - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y fakeroot git perl clang unzip curl xz-utils
           sudo curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 -o /usr/local/bin/ldid
           sudo chmod +x /usr/local/bin/ldid
-
-      - name: Install Theos and iOS SDK
+      - name: Install Theos and SDK
         run: |
           git clone --recursive https://github.com/theos/theos.git $HOME/theos
           curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
           unzip -q master.zip
           mv sdks-master/*.sdk $HOME/theos/sdks/
-
-      - name: Compile Rootless Package
+      - name: Build DEB
         env:
           THEOS: /home/runner/theos
         run: make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
-
-      - name: Upload DEB Artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: NothingBoard-deb
           path: packages/*.deb
-'@
-[System.IO.File]::WriteAllText("C:\NothingBoard\.github\workflows\build.yml", $yml, (New-Object System.Text.UTF8Encoding($false)))
-git add .github/workflows/build.yml
-git commit -m "Install ldid binary directly on Ubuntu 26.04"
-git -c http.proxy="" -c https.proxy="" push origin main
