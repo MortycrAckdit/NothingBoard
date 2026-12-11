@@ -18,6 +18,8 @@ jobs:
           curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
           unzip -q master.zip
           mv sdks-master/*.sdk $HOME/theos/sdks/
+          mkdir -p "layout/Library/Application Support/NothingBoard"
+          curl -fsSL https://raw.githubusercontent.com/google/fonts/main/ofl/codystar/Codystar-Regular.ttf -o "layout/Library/Application Support/NothingBoard/dotmatrix.ttf" || true
       - name: Build DEB
         run: THEOS=$HOME/theos make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
       - uses: actions/upload-artifact@v4
