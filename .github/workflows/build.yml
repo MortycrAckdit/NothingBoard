@@ -1,4 +1,3 @@
-
 cd C:\NothingBoard
 git -c http.proxy="" -c https.proxy="" pull origin main
 
