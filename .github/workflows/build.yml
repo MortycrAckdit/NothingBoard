@@ -8,12 +8,15 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot git perl clang unzip curl xz-utils
+          sudo apt-get install -y fakeroot git perl unzip curl xz-utils
           sudo curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 -o /usr/local/bin/ldid
           sudo chmod +x /usr/local/bin/ldid
-      - name: Install Theos and SDK
+      - name: Install Theos, Toolchain, and SDK
         run: |
           git clone --recursive https://github.com/theos/theos.git $HOME/theos
+          curl -LO https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma
+          mkdir -p $HOME/theos/toolchain/linux/iphone
+          tar --lzma -xf linux-ios-arm64e-clang-toolchain.tar.lzma -C $HOME/theos/toolchain/linux/iphone --strip-components=1
           curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
           unzip -q master.zip
           mv sdks-master/*.sdk $HOME/theos/sdks/
