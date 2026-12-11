@@ -1,9 +1,8 @@
 Package: com.maliy.nothingboard
-Name: NothingBoard
-Version: 1.1.0
+Name: NothingLauncher
+Version: 2.0.0
 Architecture: iphoneos-arm64
-Description: Nothing OS 3.0 monochrome icons and 4-column app drawer for SpringBoard
+Description: Standalone Nothing OS 3.0 style launcher app for rootless iOS
 Maintainer: Maliy
 Author: Maliy
-Section: Tweaks
-Depends: mobilesubstrate (>= 0.9.5000)
+Section: Utilities
