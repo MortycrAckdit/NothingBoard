@@ -1,8 +1,8 @@
 Package: com.maliy.nothingboard
 Name: NothingBoard
-Version: 1.0.0
+Version: 1.1.0
 Architecture: iphoneos-arm64
-Description: Nothing OS monochrome icons and app drawer for SpringBoard
+Description: Nothing OS 3.0 monochrome icons and 4-column app drawer for SpringBoard
 Maintainer: Maliy
 Author: Maliy
 Section: Tweaks
