@@ -1,4 +1,4 @@
-﻿#import <UIKit/UIKit.h>
+#import <UIKit/UIKit.h>
 #import <CoreImage/CoreImage.h>
 #import <objc/runtime.h>
 
@@ -172,4 +172,4 @@
     [rootVC presentViewController:drawer animated:YES completion:nil];
 }
 
-@end
+%end

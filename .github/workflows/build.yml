@@ -2,28 +2,18 @@ name: Build Rootless DEB
 on: [push, workflow_dispatch]
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Install dependencies
+      - name: Setup Theos
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fakeroot git perl unzip curl xz-utils
-          sudo curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 -o /usr/local/bin/ldid
-          sudo chmod +x /usr/local/bin/ldid
-      - name: Install Theos, Toolchain, and SDK
-        run: |
+          brew install ldid dpkg
           git clone --recursive https://github.com/theos/theos.git $HOME/theos
-          curl -LO https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma
-          mkdir -p $HOME/theos/toolchain/linux/iphone
-          tar --lzma -xf linux-ios-arm64e-clang-toolchain.tar.lzma -C $HOME/theos/toolchain/linux/iphone --strip-components=1
           curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
           unzip -q master.zip
           mv sdks-master/*.sdk $HOME/theos/sdks/
       - name: Build DEB
-        env:
-          THEOS: /home/runner/theos
-        run: make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
+        run: THEOS=$HOME/theos make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
       - uses: actions/upload-artifact@v4
         with:
           name: NothingBoard-deb
