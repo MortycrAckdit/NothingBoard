@@ -2,13 +2,20 @@ name: Build Rootless DEB
 on: [push, workflow_dispatch]
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Setup Theos
         run: |
-          brew install ldid dpkg
+          sudo apt-get update
+          sudo apt-get install -y fakeroot git perl unzip curl xz-utils libtinfo6
+          sudo ln -sf /usr/lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libtinfo.so.5
+          sudo curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 -o /usr/local/bin/ldid
+          sudo chmod +x /usr/local/bin/ldid
           git clone --recursive https://github.com/theos/theos.git $HOME/theos
+          curl -LO https://github.com/sbingner/llvm-project/releases/latest/download/linux-ios-arm64e-clang-toolchain.tar.lzma
+          mkdir -p $HOME/theos/toolchain/linux/iphone
+          tar --lzma -xf linux-ios-arm64e-clang-toolchain.tar.lzma -C $HOME/theos/toolchain/linux/iphone --strip-components=1
           curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
           unzip -q master.zip
           mv sdks-master/*.sdk $HOME/theos/sdks/
