@@ -82,36 +82,61 @@ static UIImage *NBNothingCircleIcon(NSString *bundleID) {
     [inv getReturnValue:&raw];
     if (!raw || !raw.CGImage) return nil;
 
-    // Pure CPU CoreGraphics grayscale conversion (zero CoreImage / OpenGL)
-    CGImageRef src = raw.CGImage;
-    size_t pw = CGImageGetWidth(src);
-    size_t ph = CGImageGetHeight(src);
+    const size_t dim = 64;
+    uint8_t *pixels = (uint8_t *)calloc(dim * dim, 1);
+    if (!pixels) return raw;
+
     CGColorSpaceRef graySpace = CGColorSpaceCreateDeviceGray();
-    CGContextRef gctx = CGBitmapContextCreate(NULL, pw, ph, 8, 0, graySpace, (CGBitmapInfo)kCGImageAlphaNone);
-    UIImage *grayImg = raw;
+    CGContextRef gctx = CGBitmapContextCreate(pixels, dim, dim, 8, dim, graySpace, (CGBitmapInfo)kCGImageAlphaNone);
+    UIImage *glyphImg = nil;
     if (gctx) {
-        CGContextDrawImage(gctx, CGRectMake(0, 0, pw, ph), src);
-        CGImageRef cgGray = CGBitmapContextCreateImage(gctx);
-        if (cgGray) {
-            grayImg = [UIImage imageWithCGImage:cgGray scale:raw.scale orientation:raw.imageOrientation];
-            CGImageRelease(cgGray);
+        CGContextSetInterpolationQuality(gctx, kCGInterpolationHigh);
+        CGContextDrawImage(gctx, CGRectMake(0, 0, dim, dim), raw.CGImage);
+
+        int bgSum = (int)pixels[6 * dim + 6]
+                  + (int)pixels[6 * dim + (dim - 7)]
+                  + (int)pixels[(dim - 7) * dim + 6]
+                  + (int)pixels[(dim - 7) * dim + (dim - 7)];
+        int bgAvg = bgSum / 4;
+
+        long total = 0;
+        for (size_t i = 0; i < dim * dim; i++) total += pixels[i];
+        int mean = (int)(total / (dim * dim));
+
+        BOOL invert = (bgAvg < 165 && bgAvg <= mean + 8);
+        for (size_t i = 0; i < dim * dim; i++) {
+            int v = invert ? (255 - pixels[i]) : pixels[i];
+            if (v > 175) {
+                pixels[i] = 255;
+            } else if (v < 95) {
+                pixels[i] = 18;
+            } else {
+                int mapped = 18 + ((v - 95) * (255 - 18)) / 80;
+                pixels[i] = (uint8_t)mapped;
+            }
+        }
+
+        CGImageRef cgGlyph = CGBitmapContextCreateImage(gctx);
+        if (cgGlyph) {
+            glyphImg = [UIImage imageWithCGImage:cgGlyph scale:scale orientation:UIImageOrientationUp];
+            CGImageRelease(cgGlyph);
         }
         CGContextRelease(gctx);
     }
     CGColorSpaceRelease(graySpace);
+    free(pixels);
 
-    // Composite into crisp white-circle Nothing OS badge
-    CGSize badgeSize = CGSizeMake(58, 58);
+    CGSize badgeSize = CGSizeMake(62, 62);
     UIGraphicsBeginImageContextWithOptions(badgeSize, NO, scale);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
-    CGRect outer = CGRectMake(0, 0, 58, 58);
-    [[UIColor whiteColor] setFill];
+    CGRect outer = CGRectMake(0, 0, 62, 62);
+    [[UIColor colorWithWhite:0.94 alpha:1.0] setFill];
     CGContextFillEllipseInRect(ctx, outer);
 
-    CGRect inner = CGRectInset(outer, 4.0, 4.0);
-    CGContextAddEllipseInRect(ctx, inner);
-    CGContextClip(ctx);
-    [grayImg drawInRect:inner];
+    if (glyphImg) {
+        CGRect inner = CGRectInset(outer, 14.5, 14.5);
+        [glyphImg drawInRect:inner blendMode:kCGBlendModeMultiply alpha:1.0];
+    }
 
     UIImage *finalImg = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
@@ -119,7 +144,6 @@ static UIImage *NBNothingCircleIcon(NSString *bundleID) {
     if (finalImg) [NBIconCache() setObject:finalImg forKey:bundleID];
     return finalImg;
 }
-
 @interface NothingAppCell : UICollectionViewCell
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *titleLabel;
@@ -128,14 +152,14 @@ static UIImage *NBNothingCircleIcon(NSString *bundleID) {
 @implementation NothingAppCell
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        self.iconView = [[UIImageView alloc] initWithFrame:CGRectMake((frame.size.width - 58) / 2.0, 4, 58, 58)];
-        self.iconView.layer.cornerRadius = 29;
+        self.iconView = [[UIImageView alloc] initWithFrame:CGRectMake((frame.size.width - 62) / 2.0, 2, 62, 62)];
+        self.iconView.layer.cornerRadius = 31;
         self.iconView.layer.masksToBounds = YES;
         self.iconView.contentMode = UIViewContentModeScaleAspectFill;
-        self.iconView.backgroundColor = [UIColor whiteColor];
+        self.iconView.backgroundColor = [UIColor colorWithWhite:0.94 alpha:1.0];
         [self.contentView addSubview:self.iconView];
 
-        self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(2, 66, frame.size.width - 4, 28)];
+        self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(2, 68, frame.size.width - 4, 26)];
         self.titleLabel.textColor = [UIColor whiteColor];
         self.titleLabel.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightMedium];
         self.titleLabel.textAlignment = NSTextAlignmentCenter;
