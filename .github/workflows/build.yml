@@ -5,7 +5,7 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - name: Setup Theos
+      - name: Setup Theos & Assets
         run: |
           sudo apt-get update
           sudo apt-get install -y fakeroot git perl unzip curl xz-utils libtinfo5 libxml2
@@ -18,8 +18,16 @@ jobs:
           curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
           unzip -q master.zip
           mv sdks-master/*.sdk $HOME/theos/sdks/
-          mkdir -p "layout/Library/Application Support/NothingBoard"
+          mkdir -p "layout/Library/Application Support/NothingBoard/icons_ios6"
+          mkdir -p "layout/Library/Application Support/NothingBoard/icons_nothing"
           curl -fsSL https://raw.githubusercontent.com/google/fonts/main/ofl/codystar/Codystar-Regular.ttf -o "layout/Library/Application Support/NothingBoard/dotmatrix.ttf" || true
+          git clone --depth 1 https://github.com/zagnut531/iOS-6-Icons.git /tmp/ios6icons || true
+          if [ -d /tmp/ios6icons ]; then
+            find /tmp/ios6icons -type f -iname "*.png" | while read -r f; do
+              base=$(basename "$f" | tr '[:upper:]' '[:lower:]')
+              cp -n "$f" "layout/Library/Application Support/NothingBoard/icons_ios6/$base" || true
+            done
+          fi
       - name: Build DEB
         run: THEOS=$HOME/theos make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless
       - uses: actions/upload-artifact@v4

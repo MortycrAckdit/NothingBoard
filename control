@@ -1,6 +1,6 @@
 Package: com.maliy.nothingboard
 Name: NothingBoard
-Version: 2.3.0
+Version: 2.4.0
 Architecture: iphoneos-arm64
 Description: Nothing OS 3.0 swipe-up app drawer with dot-matrix font and white-circle monochrome icons
 Maintainer: Maliy
