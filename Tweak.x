@@ -62,8 +62,9 @@ static UIFont *NBDotFont(CGFloat size) {
     return [UIFont monospacedSystemFontOfSize:size weight:UIFontWeightMedium];
 }
 
-static UIImage *NBNothingCircleIcon(NSString *bundleID) {
-    UIImage *cached = [NBIconCache() objectForKey:bundleID];
+static UIImage *NBTranslucentGlyph(NSString *bundleID, BOOL isDark) {
+    NSString *cacheKey = [NSString stringWithFormat:@"%@_%d", bundleID, isDark ? 1 : 0];
+    UIImage *cached = [NBIconCache() objectForKey:cacheKey];
     if (cached) return cached;
 
     SEL sel = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
@@ -83,84 +84,99 @@ static UIImage *NBNothingCircleIcon(NSString *bundleID) {
     if (!raw || !raw.CGImage) return nil;
 
     const size_t dim = 64;
-    uint8_t *pixels = (uint8_t *)calloc(dim * dim, 1);
-    if (!pixels) return raw;
+    uint8_t *gray = (uint8_t *)calloc(dim * dim, 1);
+    uint8_t *rgba = (uint8_t *)calloc(dim * dim * 4, 1);
+    if (!gray || !rgba) {
+        free(gray);
+        free(rgba);
+        return nil;
+    }
 
     CGColorSpaceRef graySpace = CGColorSpaceCreateDeviceGray();
-    CGContextRef gctx = CGBitmapContextCreate(pixels, dim, dim, 8, dim, graySpace, (CGBitmapInfo)kCGImageAlphaNone);
-    UIImage *glyphImg = nil;
+    CGContextRef gctx = CGBitmapContextCreate(gray, dim, dim, 8, dim, graySpace, (CGBitmapInfo)kCGImageAlphaNone);
     if (gctx) {
         CGContextSetInterpolationQuality(gctx, kCGInterpolationHigh);
         CGContextDrawImage(gctx, CGRectMake(0, 0, dim, dim), raw.CGImage);
-
-        int bgSum = (int)pixels[6 * dim + 6]
-                  + (int)pixels[6 * dim + (dim - 7)]
-                  + (int)pixels[(dim - 7) * dim + 6]
-                  + (int)pixels[(dim - 7) * dim + (dim - 7)];
-        int bgAvg = bgSum / 4;
-
-        long total = 0;
-        for (size_t i = 0; i < dim * dim; i++) total += pixels[i];
-        int mean = (int)(total / (dim * dim));
-
-        BOOL invert = (bgAvg < 165 && bgAvg <= mean + 8);
-        for (size_t i = 0; i < dim * dim; i++) {
-            int v = invert ? (255 - pixels[i]) : pixels[i];
-            if (v > 175) {
-                pixels[i] = 255;
-            } else if (v < 95) {
-                pixels[i] = 18;
-            } else {
-                int mapped = 18 + ((v - 95) * (255 - 18)) / 80;
-                pixels[i] = (uint8_t)mapped;
-            }
-        }
-
-        CGImageRef cgGlyph = CGBitmapContextCreateImage(gctx);
-        if (cgGlyph) {
-            glyphImg = [UIImage imageWithCGImage:cgGlyph scale:scale orientation:UIImageOrientationUp];
-            CGImageRelease(cgGlyph);
-        }
         CGContextRelease(gctx);
     }
     CGColorSpaceRelease(graySpace);
-    free(pixels);
 
-    CGSize badgeSize = CGSizeMake(62, 62);
-    UIGraphicsBeginImageContextWithOptions(badgeSize, NO, scale);
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    CGRect outer = CGRectMake(0, 0, 62, 62);
-    [[UIColor colorWithWhite:0.94 alpha:1.0] setFill];
-    CGContextFillEllipseInRect(ctx, outer);
+    int bgSum = (int)gray[6 * dim + 6]
+              + (int)gray[6 * dim + (dim - 7)]
+              + (int)gray[(dim - 7) * dim + 6]
+              + (int)gray[(dim - 7) * dim + (dim - 7)];
+    int bgAvg = bgSum / 4;
 
-    if (glyphImg) {
-        CGRect inner = CGRectInset(outer, 14.5, 14.5);
-        [glyphImg drawInRect:inner blendMode:kCGBlendModeMultiply alpha:1.0];
+    long total = 0;
+    for (size_t i = 0; i < dim * dim; i++) total += gray[i];
+    int mean = (int)(total / (dim * dim));
+
+    BOOL invert = (bgAvg < 165 && bgAvg <= mean + 8);
+    int glyphTone = isDark ? 245 : 24;
+
+    for (size_t i = 0; i < dim * dim; i++) {
+        int v = invert ? (255 - gray[i]) : gray[i];
+        int alpha = 0;
+        if (v < 95) {
+            alpha = 242;
+        } else if (v < 175) {
+            alpha = ((175 - v) * 242) / 80;
+        }
+        uint8_t premul = (uint8_t)((glyphTone * alpha) / 255);
+        size_t idx = i * 4;
+        rgba[idx + 0] = premul;
+        rgba[idx + 1] = premul;
+        rgba[idx + 2] = premul;
+        rgba[idx + 3] = (uint8_t)alpha;
     }
 
-    UIImage *finalImg = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
+    UIImage *finalGlyph = nil;
+    CGColorSpaceRef rgbSpace = CGColorSpaceCreateDeviceRGB();
+    CGContextRef rctx = CGBitmapContextCreate(rgba, dim, dim, 8, dim * 4, rgbSpace, (CGBitmapInfo)(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big));
+    if (rctx) {
+        CGImageRef cg = CGBitmapContextCreateImage(rctx);
+        if (cg) {
+            finalGlyph = [UIImage imageWithCGImage:cg scale:scale orientation:UIImageOrientationUp];
+            CGImageRelease(cg);
+        }
+        CGContextRelease(rctx);
+    }
+    CGColorSpaceRelease(rgbSpace);
+    free(gray);
+    free(rgba);
 
-    if (finalImg) [NBIconCache() setObject:finalImg forKey:bundleID];
-    return finalImg;
+    if (finalGlyph) [NBIconCache() setObject:finalGlyph forKey:cacheKey];
+    return finalGlyph;
 }
+
 @interface NothingAppCell : UICollectionViewCell
+@property (nonatomic, strong) UIVisualEffectView *glassPlate;
+@property (nonatomic, strong) UIView *tintLayer;
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *titleLabel;
+- (void)applyGlassDark:(BOOL)isDark;
 @end
 
 @implementation NothingAppCell
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        self.iconView = [[UIImageView alloc] initWithFrame:CGRectMake((frame.size.width - 62) / 2.0, 2, 62, 62)];
-        self.iconView.layer.cornerRadius = 31;
-        self.iconView.layer.masksToBounds = YES;
-        self.iconView.contentMode = UIViewContentModeScaleAspectFill;
-        self.iconView.backgroundColor = [UIColor colorWithWhite:0.94 alpha:1.0];
-        [self.contentView addSubview:self.iconView];
+        CGRect plateFrame = CGRectMake((frame.size.width - 62) / 2.0, 2, 62, 62);
+        self.glassPlate = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+        self.glassPlate.frame = plateFrame;
+        self.glassPlate.layer.cornerRadius = 31;
+        self.glassPlate.layer.masksToBounds = YES;
+        self.glassPlate.layer.borderWidth = 0.85;
+        [self.contentView addSubview:self.glassPlate];
+
+        self.tintLayer = [[UIView alloc] initWithFrame:self.glassPlate.bounds];
+        self.tintLayer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self.glassPlate.contentView addSubview:self.tintLayer];
+
+        self.iconView = [[UIImageView alloc] initWithFrame:CGRectInset(self.glassPlate.bounds, 14, 14)];
+        self.iconView.contentMode = UIViewContentModeScaleAspectFit;
+        [self.glassPlate.contentView addSubview:self.iconView];
 
         self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(2, 68, frame.size.width - 4, 26)];
-        self.titleLabel.textColor = [UIColor whiteColor];
         self.titleLabel.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightMedium];
         self.titleLabel.textAlignment = NSTextAlignmentCenter;
         self.titleLabel.numberOfLines = 2;
@@ -168,13 +184,31 @@ static UIImage *NBNothingCircleIcon(NSString *bundleID) {
     }
     return self;
 }
+
+- (void)applyGlassDark:(BOOL)isDark {
+    self.glassPlate.effect = [UIBlurEffect effectWithStyle:isDark ? UIBlurEffectStyleSystemUltraThinMaterialDark : UIBlurEffectStyleSystemUltraThinMaterialLight];
+    self.tintLayer.backgroundColor = isDark
+        ? [UIColor colorWithRed:0.04 green:0.04 blue:0.05 alpha:0.38]
+        : [UIColor colorWithWhite:0.95 alpha:0.42];
+    self.glassPlate.layer.borderColor = (isDark
+        ? [UIColor colorWithWhite:1.0 alpha:0.18]
+        : [UIColor colorWithWhite:1.0 alpha:0.65]).CGColor;
+    self.titleLabel.textColor = isDark
+        ? [UIColor colorWithWhite:0.94 alpha:1.0]
+        : [UIColor colorWithWhite:0.12 alpha:1.0];
+}
 @end
 
 @interface NothingDrawerController : UIViewController <UICollectionViewDelegate, UICollectionViewDataSource, UISearchBarDelegate>
+@property (nonatomic, strong) UIVisualEffectView *bgBlur;
+@property (nonatomic, strong) UIView *bgDim;
+@property (nonatomic, strong) UILabel *headerLabel;
+@property (nonatomic, strong) UIButton *themeButton;
 @property (nonatomic, strong) UICollectionView *collectionView;
 @property (nonatomic, strong) UISearchBar *searchBar;
 @property (nonatomic, strong) NSArray<SBApplication *> *allApps;
 @property (nonatomic, strong) NSArray<SBApplication *> *filteredApps;
+@property (nonatomic, assign) BOOL isDarkGlass;
 @end
 
 @implementation NothingDrawerController
@@ -182,34 +216,41 @@ static UIImage *NBNothingCircleIcon(NSString *bundleID) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor clearColor];
+    self.isDarkGlass = (self.traitCollection.userInterfaceStyle != UIUserInterfaceStyleLight);
 
     CGFloat w = self.view.bounds.size.width;
     CGFloat h = self.view.bounds.size.height;
 
-    UIVisualEffectView *blur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
-    blur.frame = self.view.bounds;
-    blur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.view addSubview:blur];
+    self.bgBlur = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark]];
+    self.bgBlur.frame = self.view.bounds;
+    self.bgBlur.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:self.bgBlur];
 
-    UIView *dim = [[UIView alloc] initWithFrame:self.view.bounds];
-    dim.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.72];
-    dim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [self.view addSubview:dim];
+    self.bgDim = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.bgDim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:self.bgDim];
 
     UIView *grabber = [[UIView alloc] initWithFrame:CGRectMake((w - 38) / 2.0, 50, 38, 4)];
-    grabber.backgroundColor = [UIColor colorWithWhite:0.45 alpha:1.0];
+    grabber.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.8];
     grabber.layer.cornerRadius = 2;
     [self.view addSubview:grabber];
 
-    UILabel *header = [[UILabel alloc] initWithFrame:CGRectMake(20, 62, w - 40, 32)];
-    header.text = @"NOTHING // APPS";
-    header.textColor = [UIColor whiteColor];
-    header.font = NBDotFont(22);
-    header.textAlignment = NSTextAlignmentLeft;
-    [self.view addSubview:header];
+    self.headerLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 62, w - 130, 32)];
+    self.headerLabel.text = @"NOTHING // APPS";
+    self.headerLabel.font = NBDotFont(20);
+    self.headerLabel.textAlignment = NSTextAlignmentLeft;
+    [self.view addSubview:self.headerLabel];
+
+    self.themeButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.themeButton.frame = CGRectMake(w - 102, 65, 82, 26);
+    self.themeButton.layer.cornerRadius = 13;
+    self.themeButton.layer.borderWidth = 0.85;
+    self.themeButton.titleLabel.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightSemibold];
+    [self.themeButton addTarget:self action:@selector(toggleGlassTheme) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.themeButton];
 
     UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
-    CGFloat pad = 18.0, gap = 10.0;
+    CGFloat pad = 16.0, gap = 10.0;
     CGFloat itemW = floor((w - (pad * 2) - (gap * 3)) / 4.0);
     layout.itemSize = CGSizeMake(itemW, 98);
     layout.minimumInteritemSpacing = gap;
@@ -217,7 +258,7 @@ static UIImage *NBNothingCircleIcon(NSString *bundleID) {
     layout.sectionInset = UIEdgeInsetsMake(10, pad, 24, pad);
 
     CGFloat searchH = 52, bottomInset = 34;
-    self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectMake(0, 100, w, h - 100 - searchH - bottomInset - 8) collectionViewLayout:layout];
+    self.collectionView = [[UICollectionView alloc] initWithFrame:CGRectMake(0, 102, w, h - 102 - searchH - bottomInset - 8) collectionViewLayout:layout];
     self.collectionView.backgroundColor = [UIColor clearColor];
     self.collectionView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     self.collectionView.delegate = self;
@@ -229,14 +270,36 @@ static UIImage *NBNothingCircleIcon(NSString *bundleID) {
     self.searchBar.searchBarStyle = UISearchBarStyleMinimal;
     self.searchBar.placeholder = @"SEARCH APPS...";
     self.searchBar.delegate = self;
-    self.searchBar.barStyle = UIBarStyleBlack;
     [self.view addSubview:self.searchBar];
 
     UISwipeGestureRecognizer *swipeDown = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(closeDrawer)];
     swipeDown.direction = UISwipeGestureRecognizerDirectionDown;
     [self.view addGestureRecognizer:swipeDown];
 
+    [self applyDrawerTheme];
     [self reloadAppList];
+}
+
+- (void)applyDrawerTheme {
+    BOOL dark = self.isDarkGlass;
+    self.bgBlur.effect = [UIBlurEffect effectWithStyle:dark ? UIBlurEffectStyleSystemUltraThinMaterialDark : UIBlurEffectStyleSystemUltraThinMaterialLight];
+    self.bgDim.backgroundColor = dark
+        ? [UIColor colorWithWhite:0.0 alpha:0.50]
+        : [UIColor colorWithWhite:0.95 alpha:0.22];
+    self.headerLabel.textColor = dark ? [UIColor whiteColor] : [UIColor colorWithWhite:0.1 alpha:1.0];
+    self.searchBar.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
+
+    [self.themeButton setTitle:dark ? @"DARK" : @"LIGHT" forState:UIControlStateNormal];
+    [self.themeButton setTitleColor:dark ? [UIColor whiteColor] : [UIColor colorWithWhite:0.1 alpha:1.0] forState:UIControlStateNormal];
+    self.themeButton.backgroundColor = dark ? [UIColor colorWithWhite:1.0 alpha:0.08] : [UIColor colorWithWhite:0.0 alpha:0.06];
+    self.themeButton.layer.borderColor = (dark ? [UIColor colorWithWhite:1.0 alpha:0.22] : [UIColor colorWithWhite:0.0 alpha:0.18]).CGColor;
+
+    [self.collectionView reloadData];
+}
+
+- (void)toggleGlassTheme {
+    self.isDarkGlass = !self.isDarkGlass;
+    [self applyDrawerTheme];
 }
 
 - (void)reloadAppList {
@@ -296,7 +359,8 @@ static UIImage *NBNothingCircleIcon(NSString *bundleID) {
     NothingAppCell *cell = [cv dequeueReusableCellWithReuseIdentifier:@"NothingAppCell" forIndexPath:ip];
     SBApplication *app = self.filteredApps[ip.item];
     cell.titleLabel.text = [[app displayName] uppercaseString];
-    cell.iconView.image = NBNothingCircleIcon([app bundleIdentifier]);
+    [cell applyGlassDark:self.isDarkGlass];
+    cell.iconView.image = NBTranslucentGlyph([app bundleIdentifier], self.isDarkGlass);
     return cell;
 }
 
