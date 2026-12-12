@@ -112,25 +112,17 @@ static UIImage *NBApplyIOS6Gloss(UIImage *src) {
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     CGRect rect = CGRectMake(0, 0, size.width, size.height);
 
-    // Clip to classic iOS 6 rounded square
     UIBezierPath *clipPath = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:13.5];
     [clipPath addClip];
-
-    // Draw base icon
     [src drawInRect:rect];
 
-    // Subtle bottom inner shadow for skeuomorphic depth
     CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
-    CGFloat shadowColors[] = {
-        0.0, 0.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 0.24
-    };
+    CGFloat shadowColors[] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.24 };
     CGFloat shadowLocs[] = { 0.72, 1.0 };
     CGGradientRef shadowGrad = CGGradientCreateWithColorComponents(rgb, shadowColors, shadowLocs, 2);
     CGContextDrawLinearGradient(ctx, shadowGrad, CGPointMake(0, 0), CGPointMake(0, size.height), 0);
     CGGradientRelease(shadowGrad);
 
-    // Classic iOS 6 curved top glass shine (elliptical arc across upper half)
     CGContextSaveGState(ctx);
     CGMutablePathRef glossPath = CGPathCreateMutable();
     CGPathMoveToPoint(glossPath, NULL, 0, 0);
@@ -141,10 +133,7 @@ static UIImage *NBApplyIOS6Gloss(UIImage *src) {
     CGContextAddPath(ctx, glossPath);
     CGContextClip(ctx);
 
-    CGFloat glossColors[] = {
-        1.0, 1.0, 1.0, 0.52,
-        1.0, 1.0, 1.0, 0.14
-    };
+    CGFloat glossColors[] = { 1.0, 1.0, 1.0, 0.52, 1.0, 1.0, 1.0, 0.14 };
     CGFloat glossLocs[] = { 0.0, 1.0 };
     CGGradientRef glossGrad = CGGradientCreateWithColorComponents(rgb, glossColors, glossLocs, 2);
     CGContextDrawLinearGradient(ctx, glossGrad, CGPointMake(0, 0), CGPointMake(0, size.height * 0.54), 0);
@@ -152,7 +141,6 @@ static UIImage *NBApplyIOS6Gloss(UIImage *src) {
     CGPathRelease(glossPath);
     CGContextRestoreGState(ctx);
 
-    // Crisp 1px top inner highlight bevel
     UIBezierPath *bevel = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(rect, 0.5, 0.5) cornerRadius:13.0];
     [[UIColor colorWithWhite:1.0 alpha:0.28] setStroke];
     bevel.lineWidth = 1.0;
@@ -178,16 +166,10 @@ static UIImage *NBClassicIcon(NSString *bundleID, NSString *displayName) {
     return img;
 }
 
-static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
-    NSString *key = [NSString stringWithFormat:@"nothing_black_%@", bundleID];
+static UIImage *NBGemNothing3DIcon(NSString *bundleID, NSString *displayName) {
+    NSString *key = [NSString stringWithFormat:@"gem3d_%@", bundleID];
     UIImage *cached = [NBIconCache() objectForKey:key];
     if (cached) return cached;
-
-    UIImage *packImg = NBLoadPackIcon(@"icons_nothing", bundleID, displayName);
-    if (packImg) {
-        [NBIconCache() setObject:packImg forKey:key];
-        return packImg;
-    }
 
     UIImage *raw = NBStockIcon(bundleID);
     if (!raw || !raw.CGImage) return nil;
@@ -195,11 +177,11 @@ static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
     const size_t dim = 64;
     CGFloat scale = [UIScreen mainScreen].scale;
     uint8_t *srcRGBA = (uint8_t *)calloc(dim * dim * 4, 1);
-    uint8_t *outRGBA = (uint8_t *)calloc(dim * dim * 4, 1);
-    if (!srcRGBA || !outRGBA) {
+    uint8_t *glyphRGBA = (uint8_t *)calloc(dim * dim * 4, 1);
+    if (!srcRGBA || !glyphRGBA) {
         free(srcRGBA);
-        free(outRGBA);
-        return nil;
+        free(glyphRGBA);
+        return raw;
     }
 
     CGColorSpaceRef rgbSpace = CGColorSpaceCreateDeviceRGB();
@@ -210,7 +192,7 @@ static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
         CGContextRelease(sctx);
     }
 
-    // Sample 8 edge points to estimate the icon's background color
+    // Estimate background color from 8 border samples
     int pts[8][2] = {
         {6, 6}, {dim - 7, 6}, {6, dim - 7}, {dim - 7, dim - 7},
         {dim / 2, 5}, {dim / 2, dim - 6}, {5, dim / 2}, {dim - 6, dim / 2}
@@ -224,53 +206,142 @@ static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
     }
     bgR /= 8; bgG /= 8; bgB /= 8;
 
-    // Measure color distance from background to extract clean white foreground stencil
+    // Find the most vibrant accent color in the icon for the 3D Gem tile gradient
+    double bestScore = -1.0;
+    int domR = bgR, domG = bgG, domB = bgB;
+    for (size_t i = 0; i < dim * dim; i += 2) {
+        size_t idx = i * 4;
+        int r = srcRGBA[idx + 0], g = srcRGBA[idx + 1], b = srcRGBA[idx + 2], a = srcRGBA[idx + 3];
+        if (a < 200) continue;
+        int maxC = MAX(r, MAX(g, b));
+        int minC = MIN(r, MIN(g, b));
+        int sat = maxC - minC;
+        if (sat > 28) {
+            double score = (double)sat * 1.6 + (double)maxC * 0.25;
+            if (score > bestScore) {
+                bestScore = score;
+                domR = r; domG = g; domB = b;
+            }
+        }
+    }
+
+    // Build HSB-tuned Gem 3D gradient colors (falls back to sleek obsidian slate for monochrome apps)
+    UIColor *baseColor = nil;
+    if (bestScore < 0) {
+        baseColor = [UIColor colorWithRed:0.16 green:0.17 blue:0.20 alpha:1.0];
+    } else {
+        UIColor *sampled = [UIColor colorWithRed:domR / 255.0 green:domG / 255.0 blue:domB / 255.0 alpha:1.0];
+        CGFloat h = 0, s = 0, br = 0, al = 1;
+        [sampled getHue:&h saturation:&s brightness:&br alpha:&al];
+        s = MIN(1.0, MAX(0.58, s * 1.15));
+        br = MIN(0.92, MAX(0.42, br));
+        baseColor = [UIColor colorWithHue:h saturation:s brightness:br alpha:1.0];
+    }
+
+    CGFloat h = 0, s = 0, br = 0, al = 1;
+    [baseColor getHue:&h saturation:&s brightness:&br alpha:&al];
+    UIColor *topColor = [UIColor colorWithHue:h saturation:MAX(0.0, s * 0.85) brightness:MIN(1.0, br * 1.18 + 0.08) alpha:1.0];
+    UIColor *botColor = [UIColor colorWithHue:h saturation:MIN(1.0, s * 1.10) brightness:MAX(0.10, br * 0.62) alpha:1.0];
+
+    // Extract clean white foreground glyph stencil
     for (size_t i = 0; i < dim * dim; i++) {
         size_t idx = i * 4;
-        int r = srcRGBA[idx + 0];
-        int g = srcRGBA[idx + 1];
-        int b = srcRGBA[idx + 2];
-        int a = srcRGBA[idx + 3];
+        int r = srcRGBA[idx + 0], g = srcRGBA[idx + 1], b = srcRGBA[idx + 2], a = srcRGBA[idx + 3];
         if (a < 20) continue;
-
-        int dr = r - bgR;
-        int dg = g - bgG;
-        int db = b - bgB;
+        int dr = r - bgR, dg = g - bgG, db = b - bgB;
         int dist = (int)sqrtf((float)(dr * dr + dg * dg + db * db));
-
         int alpha = 0;
-        if (dist > 78) {
-            alpha = 248;
-        } else if (dist > 34) {
-            alpha = ((dist - 34) * 248) / 44;
+        if (dist > 74) {
+            alpha = 250;
+        } else if (dist > 32) {
+            alpha = ((dist - 32) * 250) / 42;
         }
-        uint8_t tone = (uint8_t)((245 * alpha) / 255);
-        outRGBA[idx + 0] = tone;
-        outRGBA[idx + 1] = tone;
-        outRGBA[idx + 2] = tone;
-        outRGBA[idx + 3] = (uint8_t)alpha;
+        uint8_t tone = (uint8_t)((252 * alpha) / 255);
+        glyphRGBA[idx + 0] = tone;
+        glyphRGBA[idx + 1] = tone;
+        glyphRGBA[idx + 2] = tone;
+        glyphRGBA[idx + 3] = (uint8_t)alpha;
     }
 
-    UIImage *finalGlyph = nil;
-    CGContextRef rctx = CGBitmapContextCreate(outRGBA, dim, dim, 8, dim * 4, rgbSpace, (CGBitmapInfo)(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big));
-    if (rctx) {
-        CGImageRef cg = CGBitmapContextCreateImage(rctx);
+    UIImage *glyphImg = nil;
+    CGContextRef gctx = CGBitmapContextCreate(glyphRGBA, dim, dim, 8, dim * 4, rgbSpace, (CGBitmapInfo)(kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big));
+    if (gctx) {
+        CGImageRef cg = CGBitmapContextCreateImage(gctx);
         if (cg) {
-            finalGlyph = [UIImage imageWithCGImage:cg scale:scale orientation:UIImageOrientationUp];
+            glyphImg = [UIImage imageWithCGImage:cg scale:scale orientation:UIImageOrientationUp];
             CGImageRelease(cg);
         }
-        CGContextRelease(rctx);
+        CGContextRelease(gctx);
     }
+
+    // Composite 3D Gem tile + Nothing dot-matrix micro-accent + floating white glyph
+    CGSize tileSize = CGSizeMake(62, 62);
+    UIGraphicsBeginImageContextWithOptions(tileSize, NO, scale);
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    CGRect rect = CGRectMake(0, 0, 62, 62);
+    UIBezierPath *squircle = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:15.5];
+
+    CGContextSaveGState(ctx);
+    [squircle addClip];
+
+    // 1. Diagonal vibrant 3D gradient base
+    NSArray *gradColors = @[ (__bridge id)topColor.CGColor, (__bridge id)botColor.CGColor ];
+    CGFloat locs[] = { 0.0, 1.0 };
+    CGGradientRef baseGrad = CGGradientCreateWithColors(rgbSpace, (__bridge CFArrayRef)gradColors, locs);
+    CGContextDrawLinearGradient(ctx, baseGrad, CGPointMake(0, 0), CGPointMake(62, 62), 0);
+    CGGradientRelease(baseGrad);
+
+    // 2. Claymorphic top-left radial specular pillow glow
+    CGFloat glowColors[] = { 1.0, 1.0, 1.0, 0.34, 1.0, 1.0, 1.0, 0.0 };
+    CGGradientRef glowGrad = CGGradientCreateWithColorComponents(rgbSpace, glowColors, locs, 2);
+    CGContextDrawRadialGradient(ctx, glowGrad, CGPointMake(14, 12), 2, CGPointMake(20, 18), 44, kCGGradientDrawsAfterEndLocation);
+    CGGradientRelease(glowGrad);
+
+    // 3. Bottom-right 3D inner shadow rim
+    CGFloat shadeColors[] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.36 };
+    CGFloat shadeLocs[] = { 0.58, 1.0 };
+    CGGradientRef shadeGrad = CGGradientCreateWithColorComponents(rgbSpace, shadeColors, shadeLocs, 2);
+    CGContextDrawLinearGradient(ctx, shadeGrad, CGPointMake(12, 12), CGPointMake(62, 62), 0);
+    CGGradientRelease(shadeGrad);
+
+    // 4. Subtle Nothing OS 3x3 micro dot-matrix accent in bottom-right corner
+    [[UIColor colorWithWhite:1.0 alpha:0.22] setFill];
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) {
+            if (r + c < 2) continue;
+            CGContextFillEllipseInRect(ctx, CGRectMake(45.5 + c * 3.8, 45.5 + r * 3.8, 1.8, 1.8));
+        }
+    }
+
+    // 5. Floating white glyph with soft 3D drop shadow
+    if (glyphImg) {
+        CGContextSaveGState(ctx);
+        CGContextSetShadowWithColor(ctx, CGSizeMake(0, 3.0), 5.0, [UIColor colorWithWhite:0.0 alpha:0.42].CGColor);
+        [glyphImg drawInRect:CGRectInset(rect, 11.5, 11.5)];
+        CGContextRestoreGState(ctx);
+    }
+
+    // 6. Crisp 3D top specular bevel stroke
+    UIBezierPath *bevel = [UIBezierPath bezierPathWithRoundedRect:CGRectInset(rect, 0.75, 0.75) cornerRadius:14.75];
+    [[UIColor colorWithWhite:1.0 alpha:0.32] setStroke];
+    bevel.lineWidth = 1.2;
+    [bevel stroke];
+
+    CGContextRestoreGState(ctx);
+
+    UIImage *finalImg = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+
     CGColorSpaceRelease(rgbSpace);
     free(srcRGBA);
-    free(outRGBA);
+    free(glyphRGBA);
 
-    if (finalGlyph) [NBIconCache() setObject:finalGlyph forKey:key];
-    return finalGlyph;
+    if (finalImg) [NBIconCache() setObject:finalImg forKey:key];
+    return finalImg;
 }
 
 @interface NothingAppCell : UICollectionViewCell
-@property (nonatomic, strong) UIView *iconPlate;
+@property (nonatomic, strong) UIView *shadowWrap;
 @property (nonatomic, strong) UIImageView *iconView;
 @property (nonatomic, strong) UILabel *titleLabel;
 - (void)applyClassicMode:(BOOL)isClassic;
@@ -279,13 +350,14 @@ static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
 @implementation NothingAppCell
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        self.iconPlate = [[UIView alloc] initWithFrame:CGRectMake((frame.size.width - 62) / 2.0, 2, 62, 62)];
-        self.iconPlate.layer.masksToBounds = YES;
-        [self.contentView addSubview:self.iconPlate];
+        self.shadowWrap = [[UIView alloc] initWithFrame:CGRectMake((frame.size.width - 62) / 2.0, 2, 62, 62)];
+        self.shadowWrap.backgroundColor = [UIColor clearColor];
+        [self.contentView addSubview:self.shadowWrap];
 
-        self.iconView = [[UIImageView alloc] initWithFrame:self.iconPlate.bounds];
-        self.iconView.contentMode = UIViewContentModeScaleAspectFit;
-        [self.iconPlate addSubview:self.iconView];
+        self.iconView = [[UIImageView alloc] initWithFrame:self.shadowWrap.bounds];
+        self.iconView.contentMode = UIViewContentModeScaleAspectFill;
+        self.iconView.layer.masksToBounds = YES;
+        [self.shadowWrap addSubview:self.iconView];
 
         self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(2, 68, frame.size.width - 4, 26)];
         self.titleLabel.textColor = [UIColor colorWithWhite:0.94 alpha:1.0];
@@ -298,19 +370,15 @@ static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
 
 - (void)applyClassicMode:(BOOL)isClassic {
     if (isClassic) {
-        self.iconPlate.backgroundColor = [UIColor clearColor];
-        self.iconPlate.layer.cornerRadius = 13.5;
-        self.iconPlate.layer.borderWidth = 0.0;
-        self.iconView.frame = self.iconPlate.bounds;
-        self.iconView.contentMode = UIViewContentModeScaleAspectFill;
+        self.shadowWrap.layer.shadowOpacity = 0.0;
+        self.iconView.layer.cornerRadius = 13.5;
         self.titleLabel.font = [UIFont boldSystemFontOfSize:10.5];
     } else {
-        self.iconPlate.backgroundColor = [UIColor colorWithRed:0.105 green:0.105 blue:0.115 alpha:1.0];
-        self.iconPlate.layer.cornerRadius = 31.0;
-        self.iconPlate.layer.borderWidth = 0.6;
-        self.iconPlate.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.08].CGColor;
-        self.iconView.frame = CGRectInset(self.iconPlate.bounds, 14, 14);
-        self.iconView.contentMode = UIViewContentModeScaleAspectFit;
+        self.shadowWrap.layer.shadowColor = [UIColor blackColor].CGColor;
+        self.shadowWrap.layer.shadowOffset = CGSizeMake(0, 5);
+        self.shadowWrap.layer.shadowRadius = 7;
+        self.shadowWrap.layer.shadowOpacity = 0.55;
+        self.iconView.layer.cornerRadius = 15.5;
         self.titleLabel.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightMedium];
     }
 }
@@ -342,7 +410,7 @@ static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
     [self.view addSubview:bgBlur];
 
     UIView *bgDim = [[UIView alloc] initWithFrame:self.view.bounds];
-    bgDim.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.65];
+    bgDim.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.62];
     bgDim.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.view addSubview:bgDim];
 
@@ -352,7 +420,7 @@ static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
     [self.view addSubview:grabber];
 
     self.headerLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 62, w - 138, 32)];
-    self.headerLabel.text = self.isClassicMode ? @"CLASSIC // iOS 6" : @"NOTHING // APPS";
+    self.headerLabel.text = self.isClassicMode ? @"CLASSIC // iOS 6" : @"GEM // 3D";
     self.headerLabel.textColor = [UIColor whiteColor];
     self.headerLabel.font = NBDotFont(20);
     self.headerLabel.textAlignment = NSTextAlignmentLeft;
@@ -365,7 +433,7 @@ static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
     self.modeButton.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.24].CGColor;
     self.modeButton.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
     self.modeButton.titleLabel.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightSemibold];
-    [self.modeButton setTitle:self.isClassicMode ? @"CLASSIC" : @"NOTHING" forState:UIControlStateNormal];
+    [self.modeButton setTitle:self.isClassicMode ? @"CLASSIC" : @"GEM 3D" forState:UIControlStateNormal];
     [self.modeButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     [self.modeButton addTarget:self action:@selector(toggleStyleMode) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.modeButton];
@@ -405,8 +473,8 @@ static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
     self.isClassicMode = !self.isClassicMode;
     [[NSUserDefaults standardUserDefaults] setBool:self.isClassicMode forKey:kNBModePrefKey];
     [[NSUserDefaults standardUserDefaults] synchronize];
-    [self.modeButton setTitle:self.isClassicMode ? @"CLASSIC" : @"NOTHING" forState:UIControlStateNormal];
-    self.headerLabel.text = self.isClassicMode ? @"CLASSIC // iOS 6" : @"NOTHING // APPS";
+    [self.modeButton setTitle:self.isClassicMode ? @"CLASSIC" : @"GEM 3D" forState:UIControlStateNormal];
+    self.headerLabel.text = self.isClassicMode ? @"CLASSIC // iOS 6" : @"GEM // 3D";
     [self.collectionView reloadData];
 }
 
@@ -470,7 +538,7 @@ static UIImage *NBNothingBlackGlyph(NSString *bundleID, NSString *displayName) {
     NSString *name = [app displayName];
     [cell applyClassicMode:self.isClassicMode];
     cell.titleLabel.text = self.isClassicMode ? name : [name uppercaseString];
-    cell.iconView.image = self.isClassicMode ? NBClassicIcon(bid, name) : NBNothingBlackGlyph(bid, name);
+    cell.iconView.image = self.isClassicMode ? NBClassicIcon(bid, name) : NBGemNothing3DIcon(bid, name);
     return cell;
 }
 
